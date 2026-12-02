@@ -1,0 +1,30 @@
+HELP.md
+target/
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+### IDE ###
+.idea
+*.iws
+*.iml
+*.ipr
+.vscode/
+.classpath
+.project
+.settings/
+.factorypath
+
+### Secrets and local-only files: never commit ###
+application-local.yml
+application-local.yaml
+application-local.properties
+.env
+.env.*
+*.key
+*.pem
+
+### Runtime data ###
+uploads/
+logs/
+*.log
