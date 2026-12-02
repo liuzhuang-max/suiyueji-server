@@ -1,12 +1,14 @@
 package com.suiyueji;
 
+import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 @SpringBootApplication
+@MapperScan("com.suiyueji.mapper")
 public class SuiyuejiServerApplication {
 
-	public static void main(String[] args) {
-		SpringApplication.run(SuiyuejiServerApplication.class, args);
-	}
+    public static void main(String[] args) {
+        SpringApplication.run(SuiyuejiServerApplication.class, args);
+    }
 }
