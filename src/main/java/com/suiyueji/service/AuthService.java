@@ -67,6 +67,23 @@ public class AuthService {
         return new LoginResponse(token, expiresAt.toInstant(ZoneOffset.UTC), user.getId(), user.getNickname(), newUser);
     }
 
+    /** Returns the stored token record if the token exists and has not expired, otherwise null. */
+    public LoginToken findValidToken(String token) {
+        LoginToken loginToken = loginTokenMapper.selectOne(
+                new LambdaQueryWrapper<LoginToken>().eq(LoginToken::getTokenHash, TokenUtils.sha256Hex(token)));
+        if (loginToken == null) {
+            return null;
+        }
+        if (!loginToken.getExpiresAt().isAfter(LocalDateTime.now(ZoneOffset.UTC))) {
+            return null;
+        }
+        return loginToken;
+    }
+
+    public void logout(Long tokenId) {
+        loginTokenMapper.deleteById(tokenId);
+    }
+
     private void checkCode(String rawCode) {
         String expected = authProperties.getFixedCode();
         if (expected == null || expected.isBlank()) {
