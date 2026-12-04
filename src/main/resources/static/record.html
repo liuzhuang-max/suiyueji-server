@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>录音测试</title>
+<style>
+  body { font-family: sans-serif; font-size: 22px; line-height: 1.6; margin: 0; padding: 16px; background: #fffdf7; color: #222; }
+  h1 { font-size: 28px; margin: 8px 0 16px; }
+  button { display: block; width: 100%; min-height: 72px; font-size: 26px; margin: 12px 0; border: none; border-radius: 16px; color: #fff; background: #2a7a3b; }
+  button.stop { background: #b3261e; }
+  button:disabled { background: #999; }
+  #status { font-size: 24px; font-weight: bold; margin: 16px 0; }
+  #info { font-size: 18px; color: #555; word-break: break-all; margin-top: 12px; }
+  audio { width: 100%; margin-top: 12px; }
+</style>
+</head>
+<body>
+<h1>录音测试</h1>
+<button id="startBtn">开始录音</button>
+<button id="stopBtn" class="stop" disabled>停止录音</button>
+<div id="status">点“开始录音”，然后说话</div>
+<audio id="player" controls hidden></audio>
+<div id="info"></div>
+
+<script>
+const MAX_SECONDS = 120; // DeepSeek accepts at most 120 seconds per recording
+
+const startBtn = document.getElementById('startBtn');
+const stopBtn = document.getElementById('stopBtn');
+const statusEl = document.getElementById('status');
+const infoEl = document.getElementById('info');
+const player = document.getElementById('player');
+
+let mediaRecorder = null;
+let stream = null;
+let chunks = [];
+let timerId = null;
+let startedAt = 0;
+
+function setStatus(text) {
+  statusEl.textContent = text;
+}
+
+// Pick the first audio format this browser can record.
+function pickMimeType() {
+  const candidates = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'];
+  return candidates.find(function (t) {
+    return MediaRecorder.isTypeSupported(t);
+  }) || '';
+}
+
+async function startRecording() {
+  if (!navigator.mediaDevices || !window.MediaRecorder) {
+    setStatus('这个浏览器不能录音。请使用新版 Chrome、Edge 或 Safari，并通过 localhost 或 https 打开本页');
+    return;
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
+  } catch (e) {
+    setStatus('没有拿到麦克风权限，请在浏览器地址栏旁允许使用麦克风');
+    infoEl.textContent = '错误: ' + e.name;
+    return;
+  }
+
+  const mimeType = pickMimeType();
+  mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType: mimeType }) : new MediaRecorder(stream);
+  chunks = [];
+  mediaRecorder.ondataavailable = function (e) {
+    if (e.data && e.data.size > 0) {
+      chunks.push(e.data);
+    }
+  };
+  mediaRecorder.onstop = onRecordingStopped;
+  mediaRecorder.start();
+
+  startedAt = Date.now();
+  startBtn.disabled = true;
+  stopBtn.disabled = false;
+  player.hidden = true;
+  infoEl.textContent = '';
+  timerId = setInterval(tick, 250);
+  tick();
+}
+
+function tick() {
+  const seconds = Math.floor((Date.now() - startedAt) / 1000);
+  setStatus('正在录音… ' + seconds + ' 秒（最长 ' + MAX_SECONDS + ' 秒）');
+  if (seconds >= MAX_SECONDS) {
+    stopRecording();
+  }
+}
+
+function stopRecording() {
+  clearInterval(timerId);
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    mediaRecorder.stop();
+  }
+}
+
+function onRecordingStopped() {
+  stream.getTracks().forEach(function (track) {
+    track.stop(); // release the microphone
+  });
+
+  const type = mediaRecorder.mimeType || 'unknown';
+  const blob = new Blob(chunks, { type: type });
+  const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
+
+  if (player.src) {
+    URL.revokeObjectURL(player.src);
+  }
+  player.src = URL.createObjectURL(blob);
+  player.hidden = false;
+
+  startBtn.disabled = false;
+  stopBtn.disabled = true;
+  setStatus('录好了！点下面的播放键听一听');
+  infoEl.textContent = '格式: ' + type + '    大小: ' + Math.round(blob.size / 1024) + ' KB    时长: ' + seconds + ' 秒';
+}
+
+startBtn.addEventListener('click', startRecording);
+stopBtn.addEventListener('click', stopRecording);
+</script>
+</body>
+</html>
