@@ -6,3 +6,7 @@ spring:
     name: suiyueji-server
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:local}
+
+app:
+  auth:
+    token-days: 30

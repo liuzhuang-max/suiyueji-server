@@ -1,5 +1,7 @@
 package com.suiyueji.mapper;
 
-public class LoginTokenMapper {
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.suiyueji.entity.LoginToken;
 
+public interface LoginTokenMapper extends BaseMapper<LoginToken> {
 }

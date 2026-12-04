@@ -1,5 +1,5 @@
 # Template. Copy this file to application-local.yml and fill in real values.
-# application-local.yml is ignored by Git. NEVER commit real keys or passwords.
+# application-local.yml is ignored by Git. NEVER commit real keys, passwords or codes.
 
 spring:
   datasource:
@@ -10,6 +10,10 @@ spring:
 mybatis-plus:
   configuration:
     log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+
+app:
+  auth:
+    fixed-code: "YOUR_FIXED_6_DIGIT_CODE"
 
 deepseek:
   api-key: YOUR_DEEPSEEK_API_KEY_HERE

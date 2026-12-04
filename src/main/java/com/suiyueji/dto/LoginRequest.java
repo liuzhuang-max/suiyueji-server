@@ -1,5 +1,4 @@
 package com.suiyueji.dto;
 
-public class LoginRequest {
-
+public record LoginRequest(String phone, String code) {
 }

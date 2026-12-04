@@ -1,5 +1,6 @@
 package com.suiyueji.dto;
 
-public class LoginResponse {
+import java.time.Instant;
 
+public record LoginResponse(String token, Instant expiresAt, Long userId, String nickname, boolean newUser) {
 }
