@@ -10,6 +10,8 @@
   button { display: block; width: 100%; min-height: 72px; font-size: 26px; margin: 12px 0; border: none; border-radius: 16px; color: #fff; background: #2a7a3b; }
   button.stop { background: #b3261e; }
   button:disabled { background: #999; }
+  a.save { display: block; text-align: center; font-size: 22px; padding: 18px; margin: 12px 0; border-radius: 16px; background: #1f5fbf; color: #fff; text-decoration: none; }
+  a.save[hidden] { display: none; }
   #status { font-size: 24px; font-weight: bold; margin: 16px 0; }
   #info { font-size: 18px; color: #555; word-break: break-all; margin-top: 12px; }
   audio { width: 100%; margin-top: 12px; }
@@ -21,6 +23,7 @@
 <button id="stopBtn" class="stop" disabled>停止录音</button>
 <div id="status">点“开始录音”，然后说话</div>
 <audio id="player" controls hidden></audio>
+<a id="saveLink" class="save" hidden>保存录音文件（测试用）</a>
 <div id="info"></div>
 
 <script>
@@ -31,6 +34,7 @@ const stopBtn = document.getElementById('stopBtn');
 const statusEl = document.getElementById('status');
 const infoEl = document.getElementById('info');
 const player = document.getElementById('player');
+const saveLink = document.getElementById('saveLink');
 
 let mediaRecorder = null;
 let stream = null;
@@ -48,6 +52,13 @@ function pickMimeType() {
   return candidates.find(function (t) {
     return MediaRecorder.isTypeSupported(t);
   }) || '';
+}
+
+function extensionFor(type) {
+  if (type.indexOf('webm') >= 0) { return 'webm'; }
+  if (type.indexOf('ogg') >= 0) { return 'ogg'; }
+  if (type.indexOf('mp4') >= 0) { return 'm4a'; }
+  return 'bin';
 }
 
 async function startRecording() {
@@ -78,6 +89,7 @@ async function startRecording() {
   startBtn.disabled = true;
   stopBtn.disabled = false;
   player.hidden = true;
+  saveLink.hidden = true;
   infoEl.textContent = '';
   timerId = setInterval(tick, 250);
   tick();
@@ -112,6 +124,10 @@ function onRecordingStopped() {
   }
   player.src = URL.createObjectURL(blob);
   player.hidden = false;
+
+  saveLink.href = player.src;
+  saveLink.download = 'recording.' + extensionFor(type);
+  saveLink.hidden = false;
 
   startBtn.disabled = false;
   stopBtn.disabled = true;
