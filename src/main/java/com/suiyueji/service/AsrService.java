@@ -11,9 +11,11 @@ import java.io.IOException;
 public class AsrService {
 
     private final AudioConverter audioConverter;
+    private final DeepseekAsrClient deepseekAsrClient;
 
-    public AsrService(AudioConverter audioConverter) {
+    public AsrService(AudioConverter audioConverter, DeepseekAsrClient deepseekAsrClient) {
         this.audioConverter = audioConverter;
+        this.deepseekAsrClient = deepseekAsrClient;
     }
 
     public TranscribeResponse transcribe(MultipartFile file) {
@@ -25,11 +27,11 @@ public class AsrService {
         }
 
         byte[] wav = audioConverter.toWav16kMono(audio);
+        String text = deepseekAsrClient.transcribe(wav);
 
         // 16 kHz x 2 bytes = 32,000 bytes per second, after a header of about 44 bytes.
         double seconds = Math.round(Math.max(0, wav.length - 44) / 32000.0 * 10) / 10.0;
 
-        // Step 4.3 will send the WAV to DeepSeek and fill in the text.
-        return new TranscribeResponse(null, seconds, wav.length);
+        return new TranscribeResponse(text, seconds, wav.length);
     }
 }
