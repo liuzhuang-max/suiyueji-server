@@ -20,14 +20,19 @@ CREATE TABLE IF NOT EXISTS `login_token` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `story` (
-  `id`         BIGINT       NOT NULL AUTO_INCREMENT,
-  `user_id`    BIGINT       NOT NULL COMMENT 'author',
-  `title`      VARCHAR(100) NOT NULL,
-  `content`    TEXT         NOT NULL,
-  `story_type` VARCHAR(20)  NOT NULL COMMENT 'LIFE, CAREER or TRAVEL',
-  `visibility` VARCHAR(10)  NOT NULL DEFAULT 'PUBLIC' COMMENT 'PUBLIC or PRIVATE',
-  `created_at` DATETIME     NOT NULL COMMENT 'UTC',
-  `updated_at` DATETIME     NOT NULL COMMENT 'UTC',
+  `id`         BIGINT        NOT NULL AUTO_INCREMENT,
+  `user_id`    BIGINT        NOT NULL COMMENT 'author',
+  `title`      VARCHAR(100)  NOT NULL,
+  `content`    TEXT          NOT NULL,
+  `story_type` VARCHAR(20)   NOT NULL COMMENT 'LIFE, CAREER or TRAVEL',
+  `visibility` VARCHAR(10)   NOT NULL DEFAULT 'PUBLIC' COMMENT 'PUBLIC or PRIVATE',
+  `place_name` VARCHAR(100)  NULL COMMENT 'chosen place',
+  `latitude`   DECIMAL(9,6)  NULL,
+  `longitude`  DECIMAL(9,6)  NULL,
+  `province`   VARCHAR(30)   NULL,
+  `city`       VARCHAR(30)   NULL,
+  `created_at` DATETIME      NOT NULL COMMENT 'UTC',
+  `updated_at` DATETIME      NOT NULL COMMENT 'UTC',
   PRIMARY KEY (`id`),
   KEY `idx_story_user` (`user_id`, `id`),
   KEY `idx_story_visibility` (`visibility`, `id`)

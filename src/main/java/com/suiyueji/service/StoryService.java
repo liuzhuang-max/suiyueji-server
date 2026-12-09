@@ -12,6 +12,8 @@ import com.suiyueji.mapper.StoryMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -22,6 +24,8 @@ public class StoryService {
 
     private static final int MAX_CONTENT_LENGTH = 10_000;
     private static final int MAX_TITLE_LENGTH = 100;
+    private static final int MAX_PLACE_NAME_LENGTH = 100;
+    private static final int MAX_REGION_LENGTH = 30;
     private static final int DEFAULT_LIMIT = 20;
     private static final int MAX_LIMIT = 50;
 
@@ -59,6 +63,8 @@ public class StoryService {
         story.setVisibility(visibility.name());
         story.setCreatedAt(now);
         story.setUpdatedAt(now);
+        applyLocation(story, request);
+
         storyMapper.insert(story);
         return toView(story);
     }
@@ -103,6 +109,43 @@ public class StoryService {
         return story;
     }
 
+    /** A place is optional, but when given it needs a name, a latitude and a longitude. */
+    private static void applyLocation(Story story, CreateStoryRequest request) {
+        String placeName = trimToNull(request.placeName());
+        Double latitude = request.latitude();
+        Double longitude = request.longitude();
+        if (placeName == null && latitude == null && longitude == null) {
+            return;
+        }
+        if (placeName == null || latitude == null || longitude == null) {
+            throw new BusinessException(1026, "地点信息不完整，请重新选择地点");
+        }
+        if (!Double.isFinite(latitude) || !Double.isFinite(longitude)
+                || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+            throw new BusinessException(1027, "地点位置不对，请重新选择地点");
+        }
+        if (placeName.length() > MAX_PLACE_NAME_LENGTH) {
+            throw new BusinessException(1028, "地点名称太长，请重新选择地点");
+        }
+        story.setPlaceName(placeName);
+        story.setLatitude(BigDecimal.valueOf(latitude).setScale(6, RoundingMode.HALF_UP));
+        story.setLongitude(BigDecimal.valueOf(longitude).setScale(6, RoundingMode.HALF_UP));
+        story.setProvince(limit(trimToNull(request.province()), MAX_REGION_LENGTH));
+        story.setCity(limit(trimToNull(request.city()), MAX_REGION_LENGTH));
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static String limit(String value, int max) {
+        return value == null || value.length() <= max ? value : value.substring(0, max);
+    }
+
     private static StoryType parseType(String value) {
         try {
             return StoryType.valueOf(value == null ? "" : value.trim().toUpperCase(Locale.ROOT));
@@ -132,6 +175,11 @@ public class StoryService {
                 story.getContent(),
                 story.getStoryType(),
                 story.getVisibility(),
+                story.getPlaceName(),
+                story.getLatitude() == null ? null : story.getLatitude().doubleValue(),
+                story.getLongitude() == null ? null : story.getLongitude().doubleValue(),
+                story.getProvince(),
+                story.getCity(),
                 story.getCreatedAt().toInstant(ZoneOffset.UTC),
                 story.getUpdatedAt().toInstant(ZoneOffset.UTC));
     }

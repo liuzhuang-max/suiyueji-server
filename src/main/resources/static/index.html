@@ -32,6 +32,10 @@
   .choice input:checked + span { border-color: #2a7a3b; background: #e4f4e7; font-weight: bold; }
   .choice input:focus-visible + span { outline: 4px solid #1f5fbf; }
 
+  #chosenPlace { font-size: 24px; font-weight: bold; color: #2a7a3b; margin: 8px 0; }
+  #mapBox { width: 100%; height: 360px; margin-top: 12px; border: 2px solid #888; border-radius: 12px; }
+  #mapStatus { margin: 8px 0; }
+
   .story { background: #fff; border: 2px solid #ccc; border-radius: 16px; padding: 16px; margin: 16px 0; }
   .story h3 { font-size: 26px; margin: 0 0 4px; }
   .story p { margin: 8px 0; word-break: break-all; }
@@ -79,6 +83,24 @@
       </fieldset>
 
       <fieldset>
+        <legend>在哪里发生的？（可以不选）</legend>
+        <div id="chosenPlace" hidden></div>
+        <button id="pickPlaceBtn" class="secondary">选择地点</button>
+        <button id="clearPlaceBtn" class="link" hidden>不选地点</button>
+
+        <div id="mapPanel" hidden>
+          <label for="placeKeyword">输入地名</label>
+          <input id="placeKeyword" type="text" placeholder="比如：颐和园">
+          <button id="searchPlaceBtn" class="secondary">搜索</button>
+          <div id="placeResults"></div>
+          <div id="mapBox"></div>
+          <div id="mapStatus" class="hint"></div>
+          <button id="closeMapBtn" class="link">收起地图</button>
+        </div>
+        <div class="hint">如果故事是“所有人可见”，请不要选自己家的准确位置。</div>
+      </fieldset>
+
+      <fieldset>
         <legend>谁可以看到？</legend>
         <label class="choice"><input type="radio" name="visibility" value="PUBLIC" checked><span>所有人</span></label>
         <label class="choice"><input type="radio" name="visibility" value="PRIVATE"><span>只有我自己</span></label>
@@ -113,6 +135,14 @@ let chunks = [];
 let timerId = null;
 let startedAt = 0;
 let lastStoryId = null;
+
+let amapPromise = null;
+let amapLib = null;
+let map = null;
+let marker = null;
+let placeSearch = null;
+let geocoder = null;
+let placeChoice = null;
 
 /* ---------- small helpers ---------- */
 
@@ -185,6 +215,10 @@ function pickMimeType() {
 
 function selectedValue(name) {
   return document.querySelector('input[name="' + name + '"]:checked').value;
+}
+
+function textOf(value) {
+  return typeof value === 'string' ? value : '';
 }
 
 function formatDate(iso) {
@@ -312,6 +346,168 @@ async function logout() {
   showLogin('');
 }
 
+/* ---------- the map and choosing a place ---------- */
+
+function loadScript(src) {
+  return new Promise(function (resolve, reject) {
+    const script = document.createElement('script');
+    script.src = src;
+    script.onload = resolve;
+    script.onerror = function () { reject(new Error('地图加载失败，请检查网络')); };
+    document.head.appendChild(script);
+  });
+}
+
+// Amap's library must be loaded from Amap's own servers (copies are not allowed).
+function loadAmap() {
+  if (amapPromise) {
+    return amapPromise;
+  }
+  amapPromise = (async function () {
+    const config = await api('/api/map/config');
+    window._AMapSecurityConfig = { securityJsCode: config.securityJsCode };
+    if (!window.AMapLoader) {
+      await loadScript('https://webapi.amap.com/loader.js');
+    }
+    return window.AMapLoader.load({
+      key: config.key,
+      version: '2.0',
+      plugins: ['AMap.PlaceSearch', 'AMap.Geocoder']
+    });
+  })();
+  amapPromise.catch(function () { amapPromise = null; });
+  return amapPromise;
+}
+
+function setMapStatus(text) {
+  $('mapStatus').textContent = text || '';
+}
+
+async function openMapPanel() {
+  showMessage('');
+  $('mapPanel').hidden = false;
+  if (map) {
+    return;
+  }
+  setMapStatus('正在打开地图，请稍等…');
+  try {
+    amapLib = await loadAmap();
+    map = new amapLib.Map('mapBox', { viewMode: '2D', zoom: 11 });
+    placeSearch = new amapLib.PlaceSearch({ pageSize: 5, pageIndex: 1 });
+    geocoder = new amapLib.Geocoder();
+    map.on('click', function (e) {
+      choosePlace(null, e.lnglat.getLng(), e.lnglat.getLat());
+    });
+    setMapStatus('输入地名再点“搜索”，或者直接点一下地图');
+  } catch (e) {
+    setMapStatus('');
+    showMessage(e.message || '地图打不开，请稍后再试');
+  }
+}
+
+function closeMapPanel() {
+  $('mapPanel').hidden = true;
+}
+
+function searchPlace() {
+  const keyword = $('placeKeyword').value.trim();
+  if (!placeSearch) {
+    setMapStatus('地图还没准备好，请稍等');
+    return;
+  }
+  if (keyword === '') {
+    setMapStatus('请先输入地名');
+    return;
+  }
+  $('placeResults').textContent = '';
+  setMapStatus('正在搜索…');
+  placeSearch.search(keyword, function (status, result) {
+    const pois = result && result.poiList && result.poiList.pois ? result.poiList.pois : [];
+    if (status !== 'complete' || pois.length === 0) {
+      setMapStatus('没有找到“' + keyword + '”，换个说法试试');
+      return;
+    }
+    setMapStatus('请点下面的一个地点');
+    pois.forEach(function (poi) {
+      if (!poi.location) {
+        return;
+      }
+      const button = document.createElement('button');
+      button.className = 'card secondary';
+      button.textContent = poi.name + (typeof poi.address === 'string' && poi.address ? '（' + poi.address + '）' : '');
+      button.addEventListener('click', function () {
+        choosePlace(poi.name, poi.location.getLng(), poi.location.getLat());
+      });
+      $('placeResults').appendChild(button);
+    });
+  });
+}
+
+function showMarker(lng, lat) {
+  const position = [lng, lat];
+  if (marker) {
+    marker.setPosition(position);
+  } else {
+    marker = new amapLib.Marker({ position: position });
+    map.add(marker);
+  }
+  map.setZoomAndCenter(15, position);
+}
+
+function choosePlace(name, lng, lat) {
+  placeChoice = {
+    placeName: name ? String(name).slice(0, 100) : '地图上选的地点',
+    latitude: lat,
+    longitude: lng,
+    province: '',
+    city: ''
+  };
+  showMarker(lng, lat);
+  $('placeResults').textContent = '';
+  setMapStatus('已选好。可以直接保存，也可以再点别处重选');
+  renderChosenPlace();
+
+  // Ask the map which province and city this is (needed later for browsing by region)
+  geocoder.getAddress([lng, lat], function (status, result) {
+    if (!placeChoice || placeChoice.longitude !== lng || placeChoice.latitude !== lat) {
+      return; // the user has already chosen somewhere else
+    }
+    if (status === 'complete' && result && result.regeocode) {
+      const component = result.regeocode.addressComponent || {};
+      placeChoice.province = textOf(component.province);
+      // Cities such as Beijing have an empty city, so use the province name instead
+      placeChoice.city = textOf(component.city) || textOf(component.province);
+      if (!name && result.regeocode.formattedAddress) {
+        placeChoice.placeName = String(result.regeocode.formattedAddress).slice(0, 100);
+      }
+    }
+    renderChosenPlace();
+  });
+}
+
+function renderChosenPlace() {
+  if (!placeChoice) {
+    $('chosenPlace').hidden = true;
+    $('clearPlaceBtn').hidden = true;
+    $('pickPlaceBtn').textContent = '选择地点';
+    return;
+  }
+  $('chosenPlace').textContent = '已选地点：' + placeChoice.placeName
+    + (placeChoice.city ? '（' + placeChoice.city + '）' : '');
+  $('chosenPlace').hidden = false;
+  $('clearPlaceBtn').hidden = false;
+  $('pickPlaceBtn').textContent = '重新选择地点';
+}
+
+function clearPlace() {
+  placeChoice = null;
+  if (marker) {
+    marker.setMap(null);
+    marker = null;
+  }
+  renderChosenPlace();
+}
+
 /* ---------- saving and listing stories ---------- */
 
 function updateVisibilityHint() {
@@ -327,6 +523,11 @@ function resetSavePanel() {
   document.querySelector('input[name="storyType"][value="LIFE"]').checked = true;
   document.querySelector('input[name="visibility"][value="PUBLIC"]').checked = true;
   updateVisibilityHint();
+  clearPlace();
+  closeMapPanel();
+  $('placeKeyword').value = '';
+  $('placeResults').textContent = '';
+  setMapStatus('');
 }
 
 function openSavePanel() {
@@ -342,14 +543,23 @@ async function saveStory() {
     showMessage('请先说一段话，或者在上面的框里写几句，再保存');
     return;
   }
+  const payload = {
+    title: $('titleBox').value.trim(),
+    content: content,
+    storyType: selectedValue('storyType'),
+    visibility: selectedValue('visibility')
+  };
+  if (placeChoice) {
+    payload.placeName = placeChoice.placeName;
+    payload.latitude = placeChoice.latitude;
+    payload.longitude = placeChoice.longitude;
+    payload.province = placeChoice.province;
+    payload.city = placeChoice.city;
+  }
+
   $('saveBtn').disabled = true;
   try {
-    await api('/api/stories', jsonRequest('POST', {
-      title: $('titleBox').value.trim(),
-      content: content,
-      storyType: selectedValue('storyType'),
-      visibility: selectedValue('visibility')
-    }));
+    await api('/api/stories', jsonRequest('POST', payload));
     resetSavePanel();
     setStatus('已保存！可以再讲一篇');
     await loadStories(true);
@@ -387,6 +597,13 @@ function renderStory(story) {
   const meta = document.createElement('div');
   meta.className = 'meta';
   meta.textContent = (TYPE_NAMES[story.storyType] || story.storyType) + ' · ' + formatDate(story.createdAt);
+
+  let place = null;
+  if (story.placeName) {
+    place = document.createElement('div');
+    place.className = 'meta';
+    place.textContent = '地点：' + story.placeName + (story.city ? '（' + story.city + '）' : '');
+  }
 
   const badge = document.createElement('div');
   badge.className = 'badge ' + (story.visibility === 'PUBLIC' ? 'public' : 'private');
@@ -434,7 +651,12 @@ function renderStory(story) {
     }
   });
 
-  card.append(title, meta, badge, preview, toggleBtn, deleteBtn);
+  const parts = [title, meta];
+  if (place) {
+    parts.push(place);
+  }
+  parts.push(badge, preview, toggleBtn, deleteBtn);
+  card.append.apply(card, parts);
   return card;
 }
 
@@ -529,6 +751,15 @@ $('stopBtn').addEventListener('click', stopRecording);
 $('typeBtn').addEventListener('click', function () {
   showMessage('');
   openSavePanel();
+});
+$('pickPlaceBtn').addEventListener('click', openMapPanel);
+$('clearPlaceBtn').addEventListener('click', clearPlace);
+$('closeMapBtn').addEventListener('click', closeMapPanel);
+$('searchPlaceBtn').addEventListener('click', searchPlace);
+$('placeKeyword').addEventListener('keydown', function (e) {
+  if (e.key === 'Enter') {
+    searchPlace();
+  }
 });
 $('saveBtn').addEventListener('click', saveStory);
 $('moreBtn').addEventListener('click', function () {
