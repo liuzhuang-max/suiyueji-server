@@ -9,6 +9,7 @@
   body { font-family: sans-serif; font-size: 22px; line-height: 1.6; margin: 0; padding: 16px; background: #fffdf7; color: #222; }
   main { max-width: 640px; margin: 0 auto; }
   h1 { font-size: 30px; margin: 8px 0 16px; }
+  h2 { font-size: 28px; margin: 40px 0 8px; }
   label { display: block; font-size: 24px; font-weight: bold; margin-top: 16px; }
   input, textarea { width: 100%; box-sizing: border-box; font-family: inherit; font-size: 28px; padding: 12px; margin-top: 8px; border: 2px solid #888; border-radius: 12px; }
   textarea { font-size: 26px; min-height: 220px; line-height: 1.5; }
@@ -16,10 +17,28 @@
   button.secondary { background: #1f5fbf; }
   button.danger { background: #b3261e; }
   button.small { min-height: 52px; font-size: 20px; background: #666; margin-top: 32px; }
-  button:disabled { background: #999; }
+  button.link { min-height: 52px; font-size: 22px; background: #fff; color: #1f5fbf; border: 2px solid #1f5fbf; }
+  button.card { min-height: 56px; font-size: 22px; margin: 10px 0 0; }
+  button:disabled { background: #999; border-color: #999; color: #fff; }
   #message { font-size: 24px; font-weight: bold; color: #b3261e; margin: 12px 0; min-height: 1.6em; }
   #status { font-size: 24px; font-weight: bold; margin: 16px 0; }
   .hint { font-size: 18px; color: #555; }
+
+  fieldset { border: none; padding: 0; margin: 24px 0 0; }
+  legend { font-size: 24px; font-weight: bold; padding: 0; margin-bottom: 4px; }
+  label.choice { position: relative; display: block; margin: 8px 0 0; font-weight: normal; }
+  .choice input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; padding: 0; border: 0; }
+  .choice span { display: block; padding: 18px; font-size: 26px; text-align: center; border: 3px solid #888; border-radius: 16px; background: #fff; }
+  .choice input:checked + span { border-color: #2a7a3b; background: #e4f4e7; font-weight: bold; }
+  .choice input:focus-visible + span { outline: 4px solid #1f5fbf; }
+
+  .story { background: #fff; border: 2px solid #ccc; border-radius: 16px; padding: 16px; margin: 16px 0; }
+  .story h3 { font-size: 26px; margin: 0 0 4px; }
+  .story p { margin: 8px 0; word-break: break-all; }
+  .meta { font-size: 18px; color: #555; }
+  .badge { display: inline-block; font-size: 20px; font-weight: bold; padding: 4px 12px; border-radius: 10px; margin-top: 8px; }
+  .badge.public { background: #fff3cd; color: #7a5200; }
+  .badge.private { background: #e8e8e8; color: #333; }
 </style>
 </head>
 <body>
@@ -43,9 +62,36 @@
     <button id="startBtn">开始说话</button>
     <button id="stopBtn" class="danger" disabled>说完了</button>
     <div id="status">点“开始说话”，然后讲你的故事</div>
+    <button id="typeBtn" class="link">不想说话？直接打字</button>
 
-    <label for="textBox" id="textLabel" hidden>你说的话（可以修改）</label>
-    <textarea id="textBox" hidden></textarea>
+    <div id="savePanel" hidden>
+      <label for="textBox">你的故事（可以修改）</label>
+      <textarea id="textBox"></textarea>
+
+      <label for="titleBox">标题（不填，就用第一句话）</label>
+      <input id="titleBox" type="text" maxlength="100">
+
+      <fieldset>
+        <legend>这是什么故事？</legend>
+        <label class="choice"><input type="radio" name="storyType" value="LIFE" checked><span>人生经历</span></label>
+        <label class="choice"><input type="radio" name="storyType" value="CAREER"><span>职业故事</span></label>
+        <label class="choice"><input type="radio" name="storyType" value="TRAVEL"><span>旅行经历</span></label>
+      </fieldset>
+
+      <fieldset>
+        <legend>谁可以看到？</legend>
+        <label class="choice"><input type="radio" name="visibility" value="PUBLIC" checked><span>所有人</span></label>
+        <label class="choice"><input type="radio" name="visibility" value="PRIVATE"><span>只有我自己</span></label>
+        <div id="visibilityHint" class="hint"></div>
+      </fieldset>
+
+      <button id="saveBtn">保存这篇故事</button>
+    </div>
+
+    <h2>我的故事</h2>
+    <div id="storyList"></div>
+    <p id="emptyHint" class="hint" hidden>还没有故事。点上面的“开始说话”，讲一讲吧。</p>
+    <button id="moreBtn" class="secondary" hidden>看更多</button>
 
     <p class="hint">录音会发送给语音识别服务（DeepSeek）转成文字，我们的服务器不保存录音。</p>
     <button id="logoutBtn" class="small">退出登录</button>
@@ -54,7 +100,10 @@
 
 <script>
 const MAX_SECONDS = 120; // DeepSeek accepts at most 120 seconds per recording
+const PAGE_SIZE = 20;
 const PHONE_PATTERN = /^1[3-9][0-9]{9}$/;
+const TYPE_NAMES = { LIFE: '人生经历', CAREER: '职业故事', TRAVEL: '旅行经历' };
+const VISIBILITY_NAMES = { PUBLIC: '所有人可见', PRIVATE: '只有我自己可见' };
 
 const $ = function (id) { return document.getElementById(id); };
 
@@ -63,6 +112,7 @@ let stream = null;
 let chunks = [];
 let timerId = null;
 let startedAt = 0;
+let lastStoryId = null;
 
 /* ---------- small helpers ---------- */
 
@@ -96,20 +146,23 @@ function clearLogin() {
   storageRemove('expiresAt');
 }
 
+// Some browsers cannot parse more than 3 fractional-second digits, so cut them off.
+function parseServerTime(text) {
+  return new Date(String(text).replace(/(\.\d{3})\d+/, '$1'));
+}
+
 function hasValidLogin() {
   const token = storageGet('token');
   const expiresAt = storageGet('expiresAt');
   if (!token || !expiresAt) {
     return false;
   }
-  // Some browsers cannot parse more than 3 fractional-second digits, so cut them off.
-  const time = Date.parse(expiresAt.replace(/(\.\d{3})\d+/, '$1'));
-  return time > Date.now();
+  return parseServerTime(expiresAt).getTime() > Date.now();
 }
 
-function jsonPost(payload) {
+function jsonRequest(method, payload) {
   return {
-    method: 'POST',
+    method: method,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
   };
@@ -128,6 +181,18 @@ function pickMimeType() {
   return candidates.find(function (t) {
     return MediaRecorder.isTypeSupported(t);
   }) || '';
+}
+
+function selectedValue(name) {
+  return document.querySelector('input[name="' + name + '"]:checked').value;
+}
+
+function formatDate(iso) {
+  const date = parseServerTime(iso);
+  if (isNaN(date.getTime())) {
+    return '';
+  }
+  return date.getFullYear() + '年' + (date.getMonth() + 1) + '月' + date.getDate() + '日';
 }
 
 /* ---------- talking to the server ---------- */
@@ -180,6 +245,7 @@ async function showMain() {
   try {
     const me = await api('/api/me');
     $('whoami').textContent = '已登录：' + me.phone.slice(0, 3) + '****' + me.phone.slice(7);
+    await loadStories(true);
   } catch (e) {
     showMessage(e.message);
   }
@@ -196,7 +262,7 @@ async function sendCode() {
   }
   $('sendCodeBtn').disabled = true;
   try {
-    await api('/api/auth/send-code', jsonPost({ phone: phone }));
+    await api('/api/auth/send-code', jsonRequest('POST', { phone: phone }));
     $('code').focus();
   } catch (e) {
     showMessage(e.message);
@@ -219,7 +285,7 @@ async function login() {
   }
   $('loginBtn').disabled = true;
   try {
-    const data = await api('/api/auth/login', jsonPost({ phone: phone, code: code }));
+    const data = await api('/api/auth/login', jsonRequest('POST', { phone: phone, code: code }));
     saveLogin(data);
     $('code').value = '';
     await showMain();
@@ -237,11 +303,139 @@ async function logout() {
     // ignore: the local login is cleared below either way
   }
   clearLogin();
-  $('textBox').value = '';
-  $('textBox').hidden = true;
-  $('textLabel').hidden = true;
+  resetSavePanel();
+  $('storyList').textContent = '';
+  $('moreBtn').hidden = true;
+  $('emptyHint').hidden = true;
+  lastStoryId = null;
   setStatus('点“开始说话”，然后讲你的故事');
   showLogin('');
+}
+
+/* ---------- saving and listing stories ---------- */
+
+function updateVisibilityHint() {
+  $('visibilityHint').textContent = selectedValue('visibility') === 'PUBLIC'
+    ? '其他人也可以看到这篇故事。'
+    : '只有你自己能看到这篇故事。';
+}
+
+function resetSavePanel() {
+  $('savePanel').hidden = true;
+  $('textBox').value = '';
+  $('titleBox').value = '';
+  document.querySelector('input[name="storyType"][value="LIFE"]').checked = true;
+  document.querySelector('input[name="visibility"][value="PUBLIC"]').checked = true;
+  updateVisibilityHint();
+}
+
+function openSavePanel() {
+  $('savePanel').hidden = false;
+  $('savePanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  $('textBox').focus();
+}
+
+async function saveStory() {
+  showMessage('');
+  const content = $('textBox').value.trim();
+  if (content === '') {
+    showMessage('请先说一段话，或者在上面的框里写几句，再保存');
+    return;
+  }
+  $('saveBtn').disabled = true;
+  try {
+    await api('/api/stories', jsonRequest('POST', {
+      title: $('titleBox').value.trim(),
+      content: content,
+      storyType: selectedValue('storyType'),
+      visibility: selectedValue('visibility')
+    }));
+    resetSavePanel();
+    setStatus('已保存！可以再讲一篇');
+    await loadStories(true);
+  } catch (e) {
+    showMessage(e.message);
+  } finally {
+    $('saveBtn').disabled = false;
+  }
+}
+
+async function loadStories(reset) {
+  if (reset) {
+    $('storyList').textContent = '';
+    lastStoryId = null;
+  }
+  const query = '?limit=' + PAGE_SIZE + (lastStoryId ? '&beforeId=' + lastStoryId : '');
+  const stories = await api('/api/stories/mine' + query);
+  stories.forEach(function (story) {
+    $('storyList').appendChild(renderStory(story));
+  });
+  if (stories.length > 0) {
+    lastStoryId = stories[stories.length - 1].id;
+  }
+  $('moreBtn').hidden = stories.length < PAGE_SIZE;
+  $('emptyHint').hidden = $('storyList').children.length > 0;
+}
+
+function renderStory(story) {
+  const card = document.createElement('div');
+  card.className = 'story';
+
+  const title = document.createElement('h3');
+  title.textContent = story.title;
+
+  const meta = document.createElement('div');
+  meta.className = 'meta';
+  meta.textContent = (TYPE_NAMES[story.storyType] || story.storyType) + ' · ' + formatDate(story.createdAt);
+
+  const badge = document.createElement('div');
+  badge.className = 'badge ' + (story.visibility === 'PUBLIC' ? 'public' : 'private');
+  badge.textContent = VISIBILITY_NAMES[story.visibility] || story.visibility;
+
+  const preview = document.createElement('p');
+  preview.textContent = story.content.length > 100 ? story.content.slice(0, 100) + '…' : story.content;
+
+  const makePublic = story.visibility !== 'PUBLIC';
+  const toggleBtn = document.createElement('button');
+  toggleBtn.className = 'card secondary';
+  toggleBtn.textContent = makePublic ? '改为：所有人可见' : '改为：只有我自己可见';
+  toggleBtn.addEventListener('click', async function () {
+    if (makePublic && !window.confirm('改为“所有人可见”吗？其他人也可以看到这篇故事。')) {
+      return;
+    }
+    showMessage('');
+    toggleBtn.disabled = true;
+    try {
+      const updated = await api('/api/stories/' + story.id + '/visibility',
+        jsonRequest('PATCH', { visibility: makePublic ? 'PUBLIC' : 'PRIVATE' }));
+      card.replaceWith(renderStory(updated));
+    } catch (e) {
+      showMessage(e.message);
+      toggleBtn.disabled = false;
+    }
+  });
+
+  const deleteBtn = document.createElement('button');
+  deleteBtn.className = 'card danger';
+  deleteBtn.textContent = '删除这篇故事';
+  deleteBtn.addEventListener('click', async function () {
+    if (!window.confirm('确定要删除这篇故事吗？删除后就找不回来了。')) {
+      return;
+    }
+    showMessage('');
+    deleteBtn.disabled = true;
+    try {
+      await api('/api/stories/' + story.id, { method: 'DELETE' });
+      card.remove();
+      $('emptyHint').hidden = $('storyList').children.length > 0;
+    } catch (e) {
+      showMessage(e.message);
+      deleteBtn.disabled = false;
+    }
+  });
+
+  card.append(title, meta, badge, preview, toggleBtn, deleteBtn);
+  return card;
 }
 
 /* ---------- recording and speech-to-text ---------- */
@@ -316,8 +510,7 @@ async function onRecordingStopped() {
 
     // .value is plain text, never HTML, so nothing from the server can run as code
     $('textBox').value = data.text;
-    $('textBox').hidden = false;
-    $('textLabel').hidden = false;
+    openSavePanel();
     setStatus('好了！下面是你说的话，有错的地方可以直接改');
   } catch (e) {
     setStatus('没有成功，请再说一次');
@@ -333,7 +526,19 @@ $('sendCodeBtn').addEventListener('click', sendCode);
 $('loginBtn').addEventListener('click', login);
 $('startBtn').addEventListener('click', startRecording);
 $('stopBtn').addEventListener('click', stopRecording);
+$('typeBtn').addEventListener('click', function () {
+  showMessage('');
+  openSavePanel();
+});
+$('saveBtn').addEventListener('click', saveStory);
+$('moreBtn').addEventListener('click', function () {
+  loadStories(false).catch(function (e) { showMessage(e.message); });
+});
 $('logoutBtn').addEventListener('click', logout);
+document.querySelectorAll('input[name="visibility"]').forEach(function (radio) {
+  radio.addEventListener('change', updateVisibilityHint);
+});
+updateVisibilityHint();
 
 if (hasValidLogin()) {
   showMain();
