@@ -25,6 +25,7 @@ application-local.properties
 *.pem
 
 ### Runtime data ###
+data/
 uploads/
 logs/
 *.log

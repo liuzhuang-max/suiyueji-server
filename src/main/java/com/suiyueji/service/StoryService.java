@@ -18,6 +18,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 @Service
 public class StoryService {
@@ -30,9 +31,11 @@ public class StoryService {
     private static final int MAX_LIMIT = 50;
 
     private final StoryMapper storyMapper;
+    private final PhotoService photoService;
 
-    public StoryService(StoryMapper storyMapper) {
+    public StoryService(StoryMapper storyMapper, PhotoService photoService) {
         this.storyMapper = storyMapper;
+        this.photoService = photoService;
     }
 
     public StoryView create(Long userId, CreateStoryRequest request) {
@@ -66,7 +69,7 @@ public class StoryService {
         applyLocation(story, request);
 
         storyMapper.insert(story);
-        return toView(story);
+        return toView(story, List.of());
     }
 
     /** The user's own stories, newest first. Pass the last id you received as beforeId to get the next page. */
@@ -79,7 +82,11 @@ public class StoryService {
         if (beforeId != null) {
             query.lt(Story::getId, beforeId);
         }
-        return storyMapper.selectList(query).stream().map(StoryService::toView).toList();
+        List<Story> stories = storyMapper.selectList(query);
+        Map<Long, List<Long>> photoIds = photoService.idsByStory(stories.stream().map(Story::getId).toList());
+        return stories.stream()
+                .map(story -> toView(story, photoIds.getOrDefault(story.getId(), List.of())))
+                .toList();
     }
 
     @Transactional
@@ -89,12 +96,14 @@ public class StoryService {
         story.setVisibility(visibility.name());
         story.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
         storyMapper.updateById(story);
-        return toView(story);
+        List<Long> photoIds = photoService.idsByStory(List.of(story.getId())).getOrDefault(story.getId(), List.of());
+        return toView(story, photoIds);
     }
 
     @Transactional
     public void delete(Long userId, Long storyId) {
         Story story = findOwned(userId, storyId);
+        photoService.deleteForStory(story.getId());
         storyMapper.deleteById(story.getId());
     }
 
@@ -168,7 +177,7 @@ public class StoryService {
         }
     }
 
-    private static StoryView toView(Story story) {
+    private static StoryView toView(Story story, List<Long> photoIds) {
         return new StoryView(
                 story.getId(),
                 story.getTitle(),
@@ -180,6 +189,7 @@ public class StoryService {
                 story.getLongitude() == null ? null : story.getLongitude().doubleValue(),
                 story.getProvince(),
                 story.getCity(),
+                photoIds,
                 story.getCreatedAt().toInstant(ZoneOffset.UTC),
                 story.getUpdatedAt().toInstant(ZoneOffset.UTC));
     }

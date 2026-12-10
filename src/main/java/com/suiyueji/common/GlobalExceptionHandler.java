@@ -54,13 +54,13 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     @ResponseStatus(HttpStatus.PAYLOAD_TOO_LARGE)
     public Result<Void> handleTooLarge(MaxUploadSizeExceededException e) {
-        return Result.fail(413, "录音文件太大，请录短一点");
+        return Result.fail(413, "文件太大了，请换一个小一点的");
     }
 
     @ExceptionHandler(MissingServletRequestPartException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public Result<Void> handleMissingPart(MissingServletRequestPartException e) {
-        return Result.fail(400, "没有收到录音文件");
+        return Result.fail(400, "没有收到文件");
     }
 
     @ExceptionHandler(MultipartException.class)

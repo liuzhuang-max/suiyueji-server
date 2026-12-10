@@ -37,3 +37,16 @@ CREATE TABLE IF NOT EXISTS `story` (
   KEY `idx_story_user` (`user_id`, `id`),
   KEY `idx_story_visibility` (`visibility`, `id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `story_photo` (
+  `id`         BIGINT      NOT NULL AUTO_INCREMENT,
+  `story_id`   BIGINT      NOT NULL,
+  `user_id`    BIGINT      NOT NULL COMMENT 'owner of the story',
+  `file_name`  VARCHAR(64) NOT NULL COMMENT 'random name of the file in the photo folder',
+  `width`      INT         NOT NULL,
+  `height`     INT         NOT NULL,
+  `size_bytes` INT         NOT NULL,
+  `created_at` DATETIME    NOT NULL COMMENT 'UTC',
+  PRIMARY KEY (`id`),
+  KEY `idx_photo_story` (`story_id`, `id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
